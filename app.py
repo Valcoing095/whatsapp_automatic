@@ -3,6 +3,7 @@ import time
 import urllib.parse
 
 from flask import Flask, jsonify, render_template, request, session
+from werkzeug.exceptions import HTTPException
 from openpyxl import load_workbook
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
@@ -163,6 +164,14 @@ def _enviar_desde_composer_o_boton(driver):
     return _click_send_with_pyautogui_if_configured()
 
 
+def _descartar_alertas(driver):
+    """WhatsApp Web muestra 'Salir del sitio?' si queda texto sin enviar; lo aceptamos para poder navegar."""
+    try:
+        driver.switch_to.alert.accept()
+    except Exception:
+        pass
+
+
 def get_chrome_driver():
     options = Options()
     options.add_argument("--start-maximized")
@@ -210,7 +219,7 @@ def iniciar_whatsapp():
 def enviar():
     global driver
 
-    data = request.json
+    data = request.get_json(silent=True) or {}
     clientes = data.get("clientes", [])
     mensaje_template = data.get("mensaje", "")
 
@@ -234,13 +243,14 @@ def enviar():
         phone = format_phone(celular)
 
         encoded_msg = urllib.parse.quote(mensaje)
-        driver.get(f"https://web.whatsapp.com/send?phone={phone}&text={encoded_msg}")
-        time.sleep(2)
-
         try:
+            _descartar_alertas(driver)
+            driver.get(f"https://web.whatsapp.com/send?phone={phone}&text={encoded_msg}")
+            time.sleep(2)
             ok = _enviar_desde_composer_o_boton(driver)
         except Exception as e:
             print(f"Error al enviar a {phone}: {e}")
+            _descartar_alertas(driver)
             ok = False
 
         status = "enviado" if ok else "fallido"
@@ -258,6 +268,15 @@ def cerrar():
         driver.quit()
         driver = None
     return jsonify({"status": "cerrado"})
+
+
+@app.errorhandler(Exception)
+def manejar_error(e):
+    """Responde siempre JSON para que el frontend no reciba una página HTML de error."""
+    if isinstance(e, HTTPException):
+        return jsonify({"success": False, "error": e.description}), e.code
+    app.logger.exception("Error no controlado")
+    return jsonify({"success": False, "error": f"Error interno: {e}"}), 500
 
 
 if __name__ == "__main__":

@@ -65,6 +65,16 @@
 
     <script>
         let clientes = [];
+
+        // Lee la respuesta como JSON; si el servidor devuelve HTML, muestra un error entendible.
+        async function leerJSON(response) {
+            const texto = await response.text();
+            try {
+                return JSON.parse(texto);
+            } catch {
+                throw new Error(`El servidor respondió ${response.status} sin JSON. Revisa la terminal donde corre app.py.`);
+            }
+        }
         
         async function iniciarWhatsApp() {
             const btn = document.getElementById('whatsappBtn');
@@ -76,7 +86,7 @@
             
             try {
                 const response = await fetch('/iniciar-whatsapp', { method: 'POST' });
-                const result = await response.json();
+                const result = await leerJSON(response);
                 
                 if (result.status) {
                     status.innerHTML = '<p class="warning">WhatsApp Web abierto. <strong>Escanea el QR</strong>, luego haz clic en "Confirmar"</p>';
@@ -104,7 +114,7 @@
             formData.append('file', file);
             
             const response = await fetch('/upload', { method: 'POST', body: formData });
-            const result = await response.json();
+            const result = await leerJSON(response);
             
             if (result.error) {
                 alert(result.error);
@@ -161,7 +171,7 @@
                     body: JSON.stringify({ clientes, mensaje })
                 });
                 
-                const result = await response.json();
+                const result = await leerJSON(response);
                 
                 if (result.success) {
                     renderPreview(result.resultados);
